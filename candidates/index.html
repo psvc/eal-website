@@ -105,6 +105,9 @@
   .l i{font-style:normal;font:400 11px var(--mono);letter-spacing:.1em;color:var(--faint);text-transform:uppercase;margin-left:8px}
   .hint{font-size:13px;color:var(--faint);margin:-2px 0 10px}
   input[type=text],input[type=email],input[type=tel],select,textarea{width:100%;background:var(--ink);color:var(--signal);border:1px solid var(--line);border-radius:0;padding:14px 16px;font:400 15px/1.4 var(--body);appearance:none;-webkit-appearance:none}
+  input[type=file]{width:100%;background:var(--ink);color:var(--muted);border:1px solid var(--line);padding:11px 14px;font:400 14px/1.4 var(--body)}
+  input[type=file]::file-selector-button{margin-right:14px;background:var(--signal);color:var(--ink);border:1px solid var(--signal);padding:10px 14px;font:500 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+  input[type=file]::file-selector-button:hover{background:transparent;color:var(--signal)}
   select{background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-size:6px 6px;background-repeat:no-repeat;padding-right:40px}
   textarea{min-height:140px;resize:vertical}
   input:focus,select:focus,textarea:focus{outline:2px solid var(--signal);outline-offset:1px}
@@ -242,8 +245,14 @@
         <fieldset>
           <legend><b>04</b> In your own words</legend>
           <div class="f"><label class="l" for="story">What should we know about you? <i>Optional</i></label><div class="hint">Your goals, worries, questions, anything the options above did not cover.</div><textarea id="story" name="story" maxlength="3000"></textarea></div>
+          <div class="f" data-field="cv">
+            <label class="l" for="cv">CV or certificate <i>Optional</i></label>
+            <div class="hint">PDF, DOC or DOCX. Maximum 5 MB.</div>
+            <input type="file" id="cv" name="cv" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+            <div class="err">Please upload a PDF, DOC or DOCX file under 5 MB.</div>
+          </div>
           <div class="f" data-field="consent">
-            <label class="opt consent"><input type="checkbox" name="consent" value="yes" required><span>I agree that EAL may store these details and contact me about training pathways, placements and related opportunities. I can ask for my data to be corrected or deleted at any time by writing to <a href="mailto:piotr@eal.world">piotr@eal.world</a>.</span></label>
+            <label class="opt consent"><input type="checkbox" name="consent" value="yes" required><span>I agree that EAL may store these details and any file I upload and contact me about training pathways, placements and related opportunities. I can ask for my data to be corrected or deleted at any time by writing to <a href="mailto:piotr@eal.world">piotr@eal.world</a>.</span></label>
             <div class="err">Please confirm so we can store your answers.</div>
           </div>
           <div class="hp" aria-hidden="true"><label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
@@ -303,14 +312,35 @@
   // Paste your Google Apps Script web app URL (ends in /exec) between the quotes.
   var ENDPOINT = "https://script.google.com/macros/s/AKfycbwTfPf34KpHoZMmKx97ee9zagbxRA00zWVmFU4jZ4ZZE9yCtw1HZfEuyDiYriGr-q4r/exec";
   var FALLBACK_EMAIL = "piotr@eal.world";
+  var MAX_FILE_BYTES = 5 * 1024 * 1024;
+  var ALLOWED_FILE_TYPES = [
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  ];
+
   var form = document.getElementById('intake'), btn = document.getElementById('go'), box = document.getElementById('status');
+  var fileInput = document.getElementById('cv');
   var opened = Date.now();
   var sid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now())+Math.random().toString(16).slice(2);
 
-  function mark(field, bad){ var f = form.querySelector('[data-field="'+field+'"]'); if(!f) return; f.classList.toggle('bad', bad); var i = f.querySelector('input,select,textarea'); if(i) i.setAttribute('aria-invalid', bad ? 'true':'false'); }
+  function mark(field, bad){
+    var f = form.querySelector('[data-field="'+field+'"]');
+    if(!f) return;
+    f.classList.toggle('bad', bad);
+    var i = f.querySelector('input,select,textarea');
+    if(i) i.setAttribute('aria-invalid', bad ? 'true':'false');
+  }
+
   function validate(){
     var d = new FormData(form), first = null, ok = true;
-    function chk(field, cond){ mark(field, !cond); if(!cond){ ok = false; if(!first) first = form.querySelector('[data-field="'+field+'"]'); } }
+    function chk(field, cond){
+      mark(field, !cond);
+      if(!cond){
+        ok = false;
+        if(!first) first = form.querySelector('[data-field="'+field+'"]');
+      }
+    }
     chk('stage', !!d.get('stage'));
     chk('name', d.get('name').trim().length > 1);
     chk('email', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.get('email').trim()));
@@ -319,34 +349,130 @@
     if(first) first.scrollIntoView({behavior:'smooth', block:'center'});
     return ok;
   }
+
+  function validateFile(){
+    var file = fileInput.files[0];
+    if(!file) return true;
+
+    if(ALLOWED_FILE_TYPES.indexOf(file.type) === -1){
+      mark('cv', true);
+      fileInput.scrollIntoView({behavior:'smooth', block:'center'});
+      return false;
+    }
+
+    if(file.size > MAX_FILE_BYTES){
+      mark('cv', true);
+      fileInput.scrollIntoView({behavior:'smooth', block:'center'});
+      return false;
+    }
+
+    mark('cv', false);
+    return true;
+  }
+
+  function readFile(file){
+    return new Promise(function(resolve, reject){
+      var reader = new FileReader();
+      reader.onload = function(){
+        var result = String(reader.result || '');
+        resolve(result.split(',')[1] || '');
+      };
+      reader.onerror = function(){ reject(new Error('file_read_error')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function payload(){
     var d = new FormData(form), o = {};
-    ['stage','modules','category','name','email','phone','country','education','english','background','path','relocate','start','story','website'].forEach(function(k){ o[k] = (d.get(k)||'').toString().trim(); });
+    ['stage','modules','category','name','email','phone','country','education','english','background','path','relocate','start','story','website'].forEach(function(k){
+      o[k] = (d.get(k)||'').toString().trim();
+    });
     o.interests = d.getAll('interests');
     o.consent = d.get('consent') === 'yes';
-    o.submission_id = sid; o.elapsed_ms = Date.now() - opened; o.page = location.href; o.lang = navigator.language || '';
+    o.submission_id = sid;
+    o.elapsed_ms = Date.now() - opened;
+    o.page = location.href;
+    o.lang = navigator.language || '';
     return o;
   }
-  function show(kind, html){ box.className = 'status show ' + kind; box.innerHTML = html; box.scrollIntoView({behavior:'smooth', block:'nearest'}); }
+
+  function show(kind, html){
+    box.className = 'status show ' + kind;
+    box.innerHTML = html;
+    box.scrollIntoView({behavior:'smooth', block:'nearest'});
+  }
+
   function mailto(p){
     var lines = ['Candidate intake','','Stage: '+p.stage,'Name: '+p.name,'Email: '+p.email,'Country: '+p.country,'Phone: '+p.phone,'Education: '+p.education,'English: '+p.english,'Modules: '+p.modules,'Category: '+p.category,'Route: '+p.path,'Relocate: '+p.relocate,'Start: '+p.start,'Interests: '+p.interests.join(', '),'','Background: '+p.background,'','Story: '+p.story];
     return 'mailto:'+FALLBACK_EMAIL+'?subject='+encodeURIComponent('Candidate intake — '+p.name)+'&body='+encodeURIComponent(lines.join('\n'));
   }
+
+  function send(p){
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+
+    fetch(ENDPOINT, {
+      method:'POST',
+      headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify(p)
+    })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.ok){
+          form.reset();
+          show('ok', '<strong>Thank you.</strong> Your details are in. We will write to you at the email you gave.');
+          btn.style.display='none';
+        } else {
+          throw new Error((j && j.error) || 'rejected');
+        }
+      })
+      .catch(function(){
+        show('fail', 'Something went wrong and we could not confirm your submission. Please try again, or <a href="'+mailto(p)+'">send it by email</a>.');
+        btn.disabled = false;
+        btn.textContent = 'Send my details';
+      });
+  }
+
   form.addEventListener('submit', function(e){
     e.preventDefault();
     if(!validate()) return;
+    if(!validateFile()) return;
+
     var p = payload();
-    if(!ENDPOINT){ show('fail', 'The form is not connected yet. <a href="'+mailto(p)+'">Send these answers by email instead</a>.'); return; }
-    btn.disabled = true; btn.textContent = 'Sending…';
-    fetch(ENDPOINT, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(p)})
-      .then(function(r){ return r.json(); })
-      .then(function(j){
-        if(j && j.ok){ form.reset(); show('ok', '<strong>Thank you.</strong> Your details are in. We will write to you at the email you gave.'); btn.style.display='none'; }
-        else throw new Error((j && j.error) || 'rejected');
-      })
-      .catch(function(){ show('fail', 'Something went wrong and we could not confirm your submission. Please try again, or <a href="'+mailto(p)+'">send it by email</a>.'); btn.disabled = false; btn.textContent = 'Send my details'; });
+    var file = fileInput.files[0];
+
+    if(!ENDPOINT){
+      show('fail', 'The form is not connected yet. <a href="'+mailto(p)+'">Send these answers by email instead</a>.');
+      return;
+    }
+
+    if(file){
+      btn.disabled = true;
+      btn.textContent = 'Preparing file…';
+
+      readFile(file)
+        .then(function(base64){
+          p.file = {
+            name: file.name,
+            mimeType: file.type,
+            data: base64
+          };
+          send(p);
+        })
+        .catch(function(){
+          show('fail', 'We could not read that file. Please try a smaller PDF, DOC or DOCX file, or <a href="'+mailto(p)+'">send your details by email</a>.');
+          btn.disabled = false;
+          btn.textContent = 'Send my details';
+        });
+    } else {
+      send(p);
+    }
   });
-  form.addEventListener('input', function(e){ var f = e.target.closest('.f'); if(f && f.classList.contains('bad')) f.classList.remove('bad'); });
+
+  form.addEventListener('input', function(e){
+    var f = e.target.closest('.f');
+    if(f && f.classList.contains('bad')) f.classList.remove('bad');
+  });
 })();
 </script>
 </body>

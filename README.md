@@ -3,7 +3,7 @@
 This repository houses the source code for the digital business card of **Europejska Akademia Lotnictwa** (`eal.world`). 
 
 ## Technical Stack
-- **Frontend:** Semantic HTML5, Tailwind CSS (via CDN)
+- **Frontend:** Semantic HTML5
 - **Hosting:** GitHub Pages
 - **DNS:** Managed via custom apex domain configuration
 
